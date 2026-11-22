@@ -6,7 +6,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db import fetch_all, fetch_one, get_connection, init_db  # noqa: E402
 from utils import (  # noqa: E402
-    money, now, print_details, print_header, print_table, read_float, read_int, read_text, run_menu,
+    confirm, money, now, print_details, print_header, print_table, read_float, read_int, read_text,
+    run_menu,
 )
 
 # effect on the customer balance (+1 adds, -1 subtracts)
@@ -127,6 +128,35 @@ def view_transaction():
     ask_transaction()
 
 
+def cancel_transaction():
+    print_header("CANCEL TRANSACTION")
+    transaction = ask_transaction()
+    if transaction is None:
+        return
+    if transaction["status"] == "cancelled":
+        print("\n  This transaction is already cancelled.")
+        return
+    customer = fetch_one("SELECT * FROM customers WHERE id = ?", (transaction["customer_id"],))
+    if customer is None:
+        print("\n  The customer of this transaction no longer exists.")
+        return
+    # opposite effect of the original transaction
+    change = -BALANCE_EFFECT[transaction["type"]] * transaction["amount"]
+    if customer["balance"] + change < 0:
+        print("\n  It cannot be cancelled: the customer balance would become negative.")
+        return
+    if not confirm("\nCancel this transaction?"):
+        print("  Operation cancelled.")
+        return
+
+    with get_connection() as conn:
+        conn.execute("UPDATE transactions SET status = 'cancelled' WHERE id = ?", (transaction["id"],))
+        conn.execute("UPDATE customers SET balance = ROUND(balance + ?, 2) WHERE id = ?",
+                     (change, customer["id"]))
+    print(f"  Transaction cancelled. New balance of {customer['name']}: "
+          f"{money(customer['balance'] + change)}")
+
+
 def menu():
     init_db()
     run_menu("FINANCE MANAGEMENT", [
@@ -136,6 +166,7 @@ def menu():
         ("Exchange chips", exchange_chips),
         ("Transaction history", transaction_history),
         ("View transaction details", view_transaction),
+        ("Cancel transaction", cancel_transaction),
     ], exit_label="Exit")
 
 
