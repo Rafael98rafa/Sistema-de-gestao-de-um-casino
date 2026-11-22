@@ -13,6 +13,8 @@ from utils import (  # noqa: E402
 BALANCE_EFFECT = {
     "deposit": 1,
     "withdrawal": -1,
+    "chip_purchase": -1,   # the customer uses balance to buy chips
+    "chip_exchange": 1,    # the customer exchanges chips back into balance
 }
 
 # transactions with the customer name
@@ -93,11 +95,21 @@ def transaction_history():
     print_transactions(rows)
 
 
+def buy_chips():
+    register_transaction("chip_purchase")
+
+
+def exchange_chips():
+    register_transaction("chip_exchange")
+
+
 def menu():
     init_db()
     run_menu("FINANCE MANAGEMENT", [
         ("Register deposit", register_deposit),
         ("Register withdrawal", register_withdrawal),
+        ("Buy chips", buy_chips),
+        ("Exchange chips", exchange_chips),
         ("Transaction history", transaction_history),
     ], exit_label="Exit")
 
