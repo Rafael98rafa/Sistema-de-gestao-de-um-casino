@@ -4,10 +4,10 @@ import sys
 # allow importing db.py and utils.py from the project root
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db import fetch_all, fetch_one, get_connection, init_db  # noqa: E402
+from db import execute, fetch_all, fetch_one, get_connection, init_db  # noqa: E402
 from utils import (  # noqa: E402
-    confirm, money, now, print_details, print_header, print_table, read_float, read_int, read_text,
-    run_menu,
+    confirm, money, now, print_details, print_header, print_table, read_date,
+    read_float, read_int, read_option, read_text, run_menu, today,
 )
 
 # effect on the customer balance (+1 adds, -1 subtracts)
@@ -17,6 +17,8 @@ BALANCE_EFFECT = {
     "chip_purchase": -1,   # the customer uses balance to buy chips
     "chip_exchange": 1,    # the customer exchanges chips back into balance
 }
+
+EXPENSE_CATEGORIES = ["salaries", "maintenance", "utilities", "marketing", "supplies", "other"]
 
 # transactions with the customer name
 TRANSACTION_QUERY = """
@@ -157,6 +159,44 @@ def cancel_transaction():
           f"{money(customer['balance'] + change)}")
 
 
+def register_expense():
+    print_header("REGISTER EXPENSE")
+    category = read_option("Category", EXPENSE_CATEGORIES)
+    amount = read_float("Amount (EUR)", min_value=0.01)
+    description = read_text("Description", required=False)
+    expense_date = read_date("Date", default=today())
+    cursor = execute(
+        "INSERT INTO expenses (category, amount, description, expense_date) VALUES (?, ?, ?, ?)",
+        (category, amount, description, expense_date),
+    )
+    print(f"\n  Expense registered with ID {cursor.lastrowid}.")
+
+
+def list_expenses():
+    print_header("EXPENSES")
+    rows = fetch_all("SELECT * FROM expenses ORDER BY expense_date DESC, id DESC")
+    print_table(["ID", "Date", "Category", "Amount", "Description"],
+                [(e["id"], e["expense_date"], e["category"], money(e["amount"]), e["description"])
+                 for e in rows])
+    if rows:
+        print(f"\n  Total: {money(sum(e['amount'] for e in rows))}")
+
+
+def delete_expense():
+    print_header("DELETE EXPENSE")
+    expense = fetch_one("SELECT * FROM expenses WHERE id = ?", (read_int("Expense ID", min_value=1),))
+    if expense is None:
+        print("  Expense not found.")
+        return
+    print(f"  {expense['expense_date']} | {expense['category']} | {money(expense['amount'])} | "
+          f"{expense['description'] or '-'}")
+    if confirm("Delete this expense?"):
+        execute("DELETE FROM expenses WHERE id = ?", (expense["id"],))
+        print("  Expense deleted.")
+    else:
+        print("  Operation cancelled.")
+
+
 def menu():
     init_db()
     run_menu("FINANCE MANAGEMENT", [
@@ -167,6 +207,9 @@ def menu():
         ("Transaction history", transaction_history),
         ("View transaction details", view_transaction),
         ("Cancel transaction", cancel_transaction),
+        ("Register expense", register_expense),
+        ("List expenses", list_expenses),
+        ("Delete expense", delete_expense),
     ], exit_label="Exit")
 
 
