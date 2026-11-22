@@ -1,0 +1,106 @@
+import os
+import sys
+
+# allow importing db.py and utils.py from the project root
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from db import fetch_all, fetch_one, get_connection, init_db  # noqa: E402
+from utils import (  # noqa: E402
+    money, now, print_header, print_table, read_float, read_int, read_text, run_menu,
+)
+
+# effect on the customer balance (+1 adds, -1 subtracts)
+BALANCE_EFFECT = {
+    "deposit": 1,
+    "withdrawal": -1,
+}
+
+# transactions with the customer name
+TRANSACTION_QUERY = """
+    SELECT t.*, c.name AS customer
+    FROM transactions t
+    LEFT JOIN customers c ON c.id = t.customer_id
+"""
+
+
+# asks for an id and returns the customer (or None)
+def ask_customer():
+    customer = fetch_one("SELECT * FROM customers WHERE id = ?",
+                         (read_int("Customer ID", min_value=1),))
+    if customer is None:
+        print("  Customer not found.")
+    return customer
+
+
+def print_transactions(rows):
+    print_table(
+        ["ID", "Date", "Customer", "Type", "Amount", "Status"],
+        [(t["id"], t["created_at"], t["customer"], t["type"], money(t["amount"]), t["status"])
+         for t in rows],
+    )
+
+
+# used by deposits, withdrawals and chip operations
+def register_transaction(transaction_type):
+    label = transaction_type.replace("_", " ")
+    print_header(f"REGISTER {label.upper()}")
+    customer = ask_customer()
+    if customer is None:
+        return
+    print(f"  {customer['name']} | status: {customer['status']} | balance: {money(customer['balance'])}")
+    # only active customers can make transactions
+    if customer["status"] != "active":
+        print("  Operation not allowed: only active customers can make transactions.")
+        return
+
+    amount = read_float("Amount (EUR)", min_value=0.01)
+    # the balance can never be negative
+    change = BALANCE_EFFECT[transaction_type] * amount
+    if customer["balance"] + change < 0:
+        print("  Operation not allowed: insufficient balance.")
+        return
+    description = read_text("Description", required=False)
+
+    # save the transaction and the new balance together
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """INSERT INTO transactions (customer_id, type, amount, description, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (customer["id"], transaction_type, amount, description, now()),
+        )
+        conn.execute("UPDATE customers SET balance = ROUND(balance + ?, 2) WHERE id = ?",
+                     (change, customer["id"]))
+    print(f"\n  {label.capitalize()} registered (transaction {cursor.lastrowid}).")
+    print(f"  New balance: {money(customer['balance'] + change)}")
+
+
+def register_deposit():
+    register_transaction("deposit")
+
+
+def register_withdrawal():
+    register_transaction("withdrawal")
+
+
+def transaction_history():
+    print_header("TRANSACTION HISTORY")
+    customer_id = read_int("Customer ID (0 = all customers)", min_value=0, default=0)
+    if customer_id:
+        rows = fetch_all(TRANSACTION_QUERY + " WHERE t.customer_id = ? ORDER BY t.id DESC", (customer_id,))
+    else:
+        rows = fetch_all(TRANSACTION_QUERY + " ORDER BY t.id DESC")
+    print()
+    print_transactions(rows)
+
+
+def menu():
+    init_db()
+    run_menu("FINANCE MANAGEMENT", [
+        ("Register deposit", register_deposit),
+        ("Register withdrawal", register_withdrawal),
+        ("Transaction history", transaction_history),
+    ], exit_label="Exit")
+
+
+if __name__ == "__main__":
+    menu()
