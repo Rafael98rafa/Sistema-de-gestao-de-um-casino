@@ -11,6 +11,16 @@ from utils import (  # noqa: E402
 )
 
 CATEGORIES = ["cards", "roulette", "dice", "slots", "other"]
+TABLE_STATUSES = ["available", "occupied", "closed"]
+MAX_TABLE_CAPACITY = 20
+
+# tables with the game and croupier names
+TABLE_QUERY = """
+    SELECT t.*, g.name AS game, g.available AS game_available, e.name AS croupier
+    FROM game_tables t
+    JOIN games g ON g.id = t.game_id
+    LEFT JOIN employees e ON e.id = t.croupier_id
+"""
 
 
 def get_game(game_id):
@@ -118,6 +128,12 @@ def remove_game():
     game = ask_game()
     if game is None:
         return
+    # games used by tables can't be removed
+    tables = fetch_one("SELECT COUNT(*) FROM game_tables WHERE game_id = ?", (game["id"],))[0]
+    if tables:
+        print(f"  This game is used by {tables} table(s) and cannot be removed.")
+        print("  Tip: edit the game and mark it as not available.")
+        return
     show_game(game)
     if confirm("\nDo you really want to remove this game?"):
         execute("DELETE FROM games WHERE id = ?", (game["id"],))
@@ -126,15 +142,138 @@ def remove_game():
         print("  Operation cancelled.")
 
 
-def menu():
-    init_db()
-    run_menu("GAMES MANAGEMENT", [
+# tables are chosen by their number
+def ask_table():
+    table = fetch_one(TABLE_QUERY + " WHERE t.number = ?", (read_int("Table number", min_value=1),))
+    if table is None:
+        print("  Table not found.")
+    return table
+
+
+def print_tables(rows):
+    print_table(
+        ["Number", "Game", "Capacity", "Status", "Croupier"],
+        [(t["number"], t["game"], t["capacity"], t["status"], t["croupier"]) for t in rows],
+    )
+
+
+def register_table():
+    print_header("REGISTER GAME TABLE")
+    # tables can only be created for available games
+    games = fetch_all("SELECT * FROM games WHERE available = 1 ORDER BY name")
+    if not games:
+        print("  There are no available games. Register a game first.")
+        return
+    number = read_int("Table number", min_value=1)
+    if fetch_one("SELECT 1 FROM game_tables WHERE number = ?", (number,)):
+        print(f"  Error: table {number} already exists.")
+        return
+    print_games(games)
+    game = ask_game()
+    if game is None:
+        return
+    if not game["available"]:
+        print("  That game is not available.")
+        return
+    capacity = read_int("Capacity (number of players)", min_value=1, max_value=MAX_TABLE_CAPACITY)
+
+    execute("INSERT INTO game_tables (number, game_id, capacity) VALUES (?, ?, ?)",
+            (number, game["id"], capacity))
+    print(f"\n  Table {number} ({game['name']}) registered.")
+
+
+def list_tables():
+    print_header("GAME TABLES")
+    status = read_option("Show", ["all"] + TABLE_STATUSES, default="all")
+    if status == "all":
+        rows = fetch_all(TABLE_QUERY + " ORDER BY t.number")
+    else:
+        rows = fetch_all(TABLE_QUERY + " WHERE t.status = ? ORDER BY t.number", (status,))
+    print()
+    print_tables(rows)
+
+
+def change_table_status():
+    print_header("CHANGE TABLE STATUS")
+    table = ask_table()
+    if table is None:
+        return
+    print(f"  Table {table['number']} ({table['game']}) - current status: {table['status']}")
+    status = read_option("New status", TABLE_STATUSES, default=table["status"])
+    execute("UPDATE game_tables SET status = ? WHERE id = ?", (status, table["id"]))
+    print(f"\n  Table {table['number']} is now '{status}'.")
+
+
+def assign_croupier():
+    print_header("ASSIGN CROUPIER TO TABLE")
+    table = ask_table()
+    if table is None:
+        return
+    # active croupiers and the tables they already have
+    croupiers = fetch_all(
+        """SELECT e.id, e.name,
+                  (SELECT GROUP_CONCAT(number, ', ') FROM game_tables WHERE croupier_id = e.id) AS tables
+           FROM employees e JOIN roles r ON r.id = e.role_id
+           WHERE r.name = 'croupier' AND e.active = 1
+           ORDER BY e.name"""
+    )
+    if not croupiers:
+        print("  There are no active croupiers. Register one in the employees module.")
+        return
+    print(f"  Table {table['number']} - current croupier: {table['croupier'] or 'none'}\n")
+    print_table(["ID", "Croupier", "Assigned tables"],
+                [(c["id"], c["name"], c["tables"]) for c in croupiers])
+
+    croupier_id = read_int("Croupier ID (0 = leave the table without croupier)", min_value=0)
+    if croupier_id == 0:
+        execute("UPDATE game_tables SET croupier_id = NULL WHERE id = ?", (table["id"],))
+        print(f"\n  Table {table['number']} has no croupier now.")
+    elif croupier_id in [c["id"] for c in croupiers]:
+        execute("UPDATE game_tables SET croupier_id = ? WHERE id = ?", (croupier_id, table["id"]))
+        print(f"\n  Croupier assigned to table {table['number']}.")
+    else:
+        print("  Invalid croupier ID.")
+
+
+def remove_table():
+    print_header("REMOVE GAME TABLE")
+    table = ask_table()
+    if table is None:
+        return
+    print_tables([table])
+    if confirm("\nDo you really want to remove this table?"):
+        execute("DELETE FROM game_tables WHERE id = ?", (table["id"],))
+        print("  Table removed.")
+    else:
+        print("  Operation cancelled.")
+
+
+def games_menu():
+    run_menu("GAMES", [
         ("Register game", register_game),
         ("List all games", list_games),
         ("List available games", list_available_games),
         ("View game details", view_game),
         ("Edit game", edit_game),
         ("Remove game", remove_game),
+    ])
+
+
+def tables_menu():
+    run_menu("GAME TABLES", [
+        ("Register table", register_table),
+        ("List tables (available / occupied / closed)", list_tables),
+        ("Change table status", change_table_status),
+        ("Assign croupier to table", assign_croupier),
+        ("Remove table", remove_table),
+    ])
+
+
+def menu():
+    init_db()
+    run_menu("GAMES AND TABLES MANAGEMENT", [
+        ("Games", games_menu),
+        ("Tables", tables_menu),
     ], exit_label="Exit")
 
 
