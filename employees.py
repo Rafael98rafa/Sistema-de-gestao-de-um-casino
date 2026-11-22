@@ -5,14 +5,17 @@ import sys
 # allow importing db.py and utils.py from the project root
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db import execute, fetch_all, fetch_one, init_db  # noqa: E402
+from db import DEFAULT_ROLES, execute, fetch_all, fetch_one, init_db  # noqa: E402
 from utils import (  # noqa: E402
-    money, print_details, print_header, print_table, read_date, read_email,
+    confirm, money, print_details, print_header, print_table, read_date, read_email,
     read_float, read_int, read_option, read_password, read_text, run_menu, today,
 )
 
 HASH_ITERATIONS = 100_000
 MIN_PASSWORD_LENGTH = 6
+
+# default roles can't be deleted
+PROTECTED_ROLES = [name for name, _ in DEFAULT_ROLES]
 
 # employees with the name of their role
 EMPLOYEE_QUERY = """
@@ -120,12 +123,118 @@ def view_employee():
         show_employee(employee)
 
 
+def edit_employee():
+    print_header("EDIT EMPLOYEE")
+    employee = ask_employee()
+    if employee is None:
+        return
+    print("  (press Enter to keep the current value)")
+    name = read_text("Full name", default=employee["name"])
+    email = read_email("Email", default=employee["email"])
+    # the email can't belong to another employee
+    if fetch_one("SELECT 1 FROM employees WHERE email = ? AND id <> ?", (email, employee["id"])):
+        print("  Error: that email is already used by another employee.")
+        return
+    phone = read_text("Phone", default=employee["phone"] or "", required=False)
+    salary = read_float("Monthly salary (EUR)", min_value=0, default=employee["salary"])
+    status = read_option("Status", ["active", "inactive"],
+                         default="active" if employee["active"] else "inactive")
+
+    execute(
+        "UPDATE employees SET name = ?, email = ?, phone = ?, salary = ?, active = ? WHERE id = ?",
+        (name, email, phone, salary, 1 if status == "active" else 0, employee["id"]),
+    )
+    print("\n  Employee updated successfully.")
+
+
+def remove_employee():
+    print_header("REMOVE EMPLOYEE")
+    employee = ask_employee()
+    if employee is None:
+        return
+    show_employee(employee)
+    if confirm("\nDo you really want to remove this employee?"):
+        execute("DELETE FROM employees WHERE id = ?", (employee["id"],))
+        print("  Employee removed.")
+    else:
+        print("  Operation cancelled.")
+
+
+def list_roles():
+    print_header("ROLES")
+    rows = fetch_all(
+        """SELECT r.id, r.name, r.description, COUNT(e.id) AS total
+           FROM roles r LEFT JOIN employees e ON e.role_id = r.id
+           GROUP BY r.id ORDER BY r.id"""
+    )
+    print_table(["ID", "Role", "Description", "Employees"],
+                [(r["id"], r["name"], r["description"], r["total"]) for r in rows])
+
+
+def add_role():
+    print_header("ADD ROLE")
+    name = read_text("Role name").lower()
+    if fetch_one("SELECT 1 FROM roles WHERE name = ?", (name,)):
+        print("  Error: that role already exists.")
+        return
+    description = read_text("Description", required=False)
+    execute("INSERT INTO roles (name, description) VALUES (?, ?)", (name, description))
+    print(f"\n  Role '{name}' created.")
+
+
+def edit_role():
+    print_header("EDIT ROLE")
+    role = choose_role()
+    description = read_text("Description", default=role["description"] or "", required=False)
+    execute("UPDATE roles SET description = ? WHERE id = ?", (description, role["id"]))
+    print(f"\n  Role '{role['name']}' updated.")
+
+
+def delete_role():
+    print_header("DELETE ROLE")
+    role = choose_role()
+    if role["name"] in PROTECTED_ROLES:
+        print("  The default roles cannot be deleted.")
+        return
+    # roles in use can't be deleted
+    total = fetch_one("SELECT COUNT(*) FROM employees WHERE role_id = ?", (role["id"],))[0]
+    if total:
+        print(f"  The role cannot be deleted: {total} employee(s) still have it.")
+    elif confirm(f"Delete the role '{role['name']}'?"):
+        execute("DELETE FROM roles WHERE id = ?", (role["id"],))
+        print("  Role deleted.")
+
+
+def change_employee_role():
+    print_header("CHANGE EMPLOYEE ROLE")
+    employee = ask_employee()
+    if employee is None:
+        return
+    print(f"  {employee['name']} - current role: {employee['role']}")
+    role = choose_role(default=employee["role"])
+    execute("UPDATE employees SET role_id = ? WHERE id = ?", (role["id"], employee["id"]))
+    print(f"\n  {employee['name']} is now '{role['name']}'.")
+
+
+def roles_menu():
+    run_menu("ROLES", [
+        ("List roles", list_roles),
+        ("Add role", add_role),
+        ("Edit role", edit_role),
+        ("Delete role", delete_role),
+        ("Change employee role", change_employee_role),
+    ])
+
+
 def menu():
     init_db()
     run_menu("EMPLOYEE MANAGEMENT", [
         ("Register employee", register_employee),
         ("List employees", list_employees),
         ("View employee details", view_employee),
+        ("Edit employee", edit_employee),
+        ("Remove employee", remove_employee),
+        ("Manage roles", roles_menu),
     ], exit_label="Exit")
 
 
