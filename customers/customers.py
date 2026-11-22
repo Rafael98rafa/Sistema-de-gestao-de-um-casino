@@ -1,7 +1,8 @@
 """Customers module of the Casino Management System.
 
 Manages the casino customers (players): registration, listing, details,
-search, editing and deactivation/removal. The data is stored in the
+search, editing, deactivation/removal, status management, financial
+information and activity history. The data is stored in the
 ``customers`` table of the SQLite database (see :mod:`db`) and the
 console helpers (input, tables, menus) come from :mod:`utils`.
 
@@ -22,6 +23,7 @@ from utils import (  # noqa: E402
 )
 
 MIN_AGE = 18
+STATUSES = ["active", "suspended", "blocked", "inactive"]
 
 
 def calculate_age(birth_date):
@@ -264,16 +266,118 @@ def remove_customer():
         print("  Operation cancelled.")
 
 
+def change_status():
+    """Change the status of a customer.
+
+    The possible statuses are in ``STATUSES``. Only active customers can
+    play and make transactions (checked by the games and finance modules).
+    """
+    print_header("CHANGE CUSTOMER STATUS")
+    customer = ask_customer()
+    if customer is None:
+        return
+    print(f"  {customer['name']} - current status: {customer['status']}")
+    status = read_option("New status", STATUSES, default=customer["status"])
+    execute("UPDATE customers SET status = ? WHERE id = ?", (status, customer["id"]))
+    print(f"\n  Status of {customer['name']} changed to '{status}'.")
+
+
+def list_by_status():
+    """List the customers that have a given status."""
+    print_header("CUSTOMERS BY STATUS")
+    status = read_option("Status", STATUSES)
+    print_customers(fetch_all("SELECT * FROM customers WHERE status = ? ORDER BY name", (status,)))
+
+
+def financial_info():
+    """Show the balance and the financial information of a player.
+
+    Includes the total deposited and withdrawn, the chips bought and
+    exchanged (cancelled transactions are ignored), the game sessions
+    played, the total bet, the total won and the gaming result.
+    """
+    print_header("PLAYER FINANCIAL INFORMATION")
+    customer = ask_customer()
+    if customer is None:
+        return
+    # total of each transaction type (cancelled ones don't count)
+    totals = {row["type"]: row["total"] for row in fetch_all(
+        """SELECT type, SUM(amount) AS total FROM transactions
+           WHERE customer_id = ? AND status = 'completed' GROUP BY type""",
+        (customer["id"],),
+    )}
+    # totals of the game sessions
+    games = fetch_one(
+        """SELECT COUNT(*) AS sessions,
+                  COALESCE(SUM(total_bet), 0) AS bet,
+                  COALESCE(SUM(total_won), 0) AS won
+           FROM session_players WHERE customer_id = ?""",
+        (customer["id"],),
+    )
+    print_details([
+        ("Customer", f"{customer['name']} (ID {customer['id']})"),
+        ("Status", customer["status"]),
+        ("Current balance", money(customer["balance"])),
+        ("Total deposited", money(totals.get("deposit"))),
+        ("Total withdrawn", money(totals.get("withdrawal"))),
+        ("Chips bought", money(totals.get("chip_purchase"))),
+        ("Chips exchanged", money(totals.get("chip_exchange"))),
+        ("Game sessions played", games["sessions"]),
+        ("Total bet", money(games["bet"])),
+        ("Total won", money(games["won"])),
+        ("Gaming result", money(games["won"] - games["bet"])),
+    ])
+
+
+def activity_history():
+    """Show the activity history of a player, newest first.
+
+    Transactions and game sessions are shown together in a single table.
+    """
+    print_header("PLAYER ACTIVITY HISTORY")
+    customer = ask_customer()
+    if customer is None:
+        return
+    rows = fetch_all(
+        """SELECT t.created_at AS date, 'transaction' AS activity,
+                  t.type || CASE WHEN t.status = 'cancelled' THEN ' (cancelled)' ELSE '' END AS details,
+                  CASE WHEN t.type IN ('withdrawal', 'chip_purchase') THEN -t.amount
+                       ELSE t.amount END AS amount
+           FROM transactions t
+           WHERE t.customer_id = ?
+           UNION ALL
+           SELECT s.start_time, 'game session',
+                  g.name || ' at table ' || gt.number
+                      || ' (bet ' || printf('%.2f', sp.total_bet)
+                      || ', won ' || printf('%.2f', sp.total_won) || ')',
+                  sp.total_won - sp.total_bet
+           FROM session_players sp
+           JOIN game_sessions s ON s.id = sp.session_id
+           JOIN game_tables gt ON gt.id = s.table_id
+           JOIN games g ON g.id = gt.game_id
+           WHERE sp.customer_id = ?
+           ORDER BY date DESC""",
+        (customer["id"], customer["id"]),
+    )
+    print(f"  {customer['name']} (ID {customer['id']})\n")
+    print_table(["Date", "Activity", "Details", "Amount / result"],
+                [(r["date"], r["activity"], r["details"], money(r["amount"])) for r in rows])
+
+
 def menu():
     """Show the customers menu and run the chosen option."""
     init_db()
     run_menu("CUSTOMER MANAGEMENT", [
         ("Register customer", register_customer),
         ("List customers", list_customers),
+        ("List customers by status", list_by_status),
         ("Search customers", search_customers),
         ("View customer details", view_customer),
         ("Edit customer", edit_customer),
+        ("Change customer status", change_status),
         ("Delete / deactivate customer", remove_customer),
+        ("Balance and financial information", financial_info),
+        ("Player activity history", activity_history),
     ], exit_label="Exit")
 
 
