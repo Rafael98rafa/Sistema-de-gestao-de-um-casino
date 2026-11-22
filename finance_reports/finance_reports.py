@@ -6,7 +6,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db import fetch_all, fetch_one, get_connection, init_db  # noqa: E402
 from utils import (  # noqa: E402
-    money, now, print_header, print_table, read_float, read_int, read_text, run_menu,
+    money, now, print_details, print_header, print_table, read_float, read_int, read_text, run_menu,
 )
 
 # effect on the customer balance (+1 adds, -1 subtracts)
@@ -103,6 +103,30 @@ def exchange_chips():
     register_transaction("chip_exchange")
 
 
+# asks for an id, prints the transaction and returns it (or None)
+def ask_transaction():
+    transaction = fetch_one(TRANSACTION_QUERY + " WHERE t.id = ?",
+                            (read_int("Transaction ID", min_value=1),))
+    if transaction is None:
+        print("  Transaction not found.")
+        return None
+    print_details([
+        ("ID", transaction["id"]),
+        ("Date", transaction["created_at"]),
+        ("Customer", f"{transaction['customer']} (ID {transaction['customer_id']})"),
+        ("Type", transaction["type"]),
+        ("Amount", money(transaction["amount"])),
+        ("Status", transaction["status"]),
+        ("Description", transaction["description"]),
+    ])
+    return transaction
+
+
+def view_transaction():
+    print_header("TRANSACTION DETAILS")
+    ask_transaction()
+
+
 def menu():
     init_db()
     run_menu("FINANCE MANAGEMENT", [
@@ -111,6 +135,7 @@ def menu():
         ("Buy chips", buy_chips),
         ("Exchange chips", exchange_chips),
         ("Transaction history", transaction_history),
+        ("View transaction details", view_transaction),
     ], exit_label="Exit")
 
 
