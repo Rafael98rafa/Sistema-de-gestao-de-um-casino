@@ -197,9 +197,8 @@ def delete_expense():
         print("  Operation cancelled.")
 
 
-def menu():
-    init_db()
-    run_menu("FINANCE MANAGEMENT", [
+def transactions_menu():
+    run_menu("TRANSACTIONS", [
         ("Register deposit", register_deposit),
         ("Register withdrawal", register_withdrawal),
         ("Buy chips", buy_chips),
@@ -207,9 +206,22 @@ def menu():
         ("Transaction history", transaction_history),
         ("View transaction details", view_transaction),
         ("Cancel transaction", cancel_transaction),
+    ])
+
+
+def expenses_menu():
+    run_menu("EXPENSES", [
         ("Register expense", register_expense),
         ("List expenses", list_expenses),
         ("Delete expense", delete_expense),
+    ])
+
+
+def menu():
+    init_db()
+    run_menu("FINANCE MANAGEMENT", [
+        ("Transactions", transactions_menu),
+        ("Expenses", expenses_menu),
     ], exit_label="Exit")
 
 
