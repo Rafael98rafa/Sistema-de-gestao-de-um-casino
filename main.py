@@ -1,10 +1,8 @@
-# final version (commit03) of each module
-from customers import commit03 as customers
-from employees import commit03 as employees
-from finance_reports import commit03 as finance
-from games_tables import commit03 as games
+import customers
+import employees
+import finance_reports as finance
+import gaming as games
 from utils import run_menu
-
 
 def main():
     user = employees.login()
