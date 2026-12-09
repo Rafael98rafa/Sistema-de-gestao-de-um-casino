@@ -1,9 +1,19 @@
+"""Database module of the Casino Management System.
+
+Creates and accesses the SQLite database used by every module of the
+system. The database file ``casino.db`` is created automatically in the
+program folder the first time :func:`init_db` runs; to start with an empty
+database just delete that file.
+
+Run it on its own with ``python core/db.py`` to create the database.
+"""
+
 import os
 import sqlite3
 from contextlib import contextmanager
 
-# the database file is created next to this file
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "casino.db")
+# the database file is created in the program folder (the parent of core/)
+DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "casino.db")
 
 # roles created in a new database
 DEFAULT_ROLES = (
@@ -116,9 +126,24 @@ CREATE TABLE IF NOT EXISTS expenses (
 """
 
 
-# opens a connection, commits at the end (rollback on error) and closes it
 @contextmanager
 def get_connection():
+    """Open a connection to the database inside a ``with`` block.
+
+    The connection returns rows that can be read like dictionaries
+    (``row["name"]``) and has foreign keys turned on. At the end of the
+    block the changes are committed; if an error happens they are rolled
+    back and the error is raised again. The connection is always closed.
+
+    Use it when several statements must be saved together::
+
+        with get_connection() as conn:
+            conn.execute(...)
+            conn.execute(...)
+
+    Yields:
+        sqlite3.Connection: The open connection.
+    """
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # rows can be read like dictionaries: row["name"]
     conn.execute("PRAGMA foreign_keys = ON")
@@ -132,26 +157,54 @@ def get_connection():
         conn.close()
 
 
-# returns the first row or None
 def fetch_one(query, params=()):
+    """Run a ``SELECT`` query and return the first row.
+
+    Args:
+        query (str): SQL query with ``?`` placeholders.
+        params (tuple, optional): Values for the placeholders.
+
+    Returns:
+        sqlite3.Row or None: The first row, or None if there are no rows.
+    """
     with get_connection() as conn:
         return conn.execute(query, params).fetchone()
 
 
-# returns all the rows
 def fetch_all(query, params=()):
+    """Run a ``SELECT`` query and return all the rows.
+
+    Args:
+        query (str): SQL query with ``?`` placeholders.
+        params (tuple, optional): Values for the placeholders.
+
+    Returns:
+        list[sqlite3.Row]: The rows found (empty list if there are none).
+    """
     with get_connection() as conn:
         return conn.execute(query, params).fetchall()
 
 
-# runs insert/update/delete and returns the cursor (lastrowid, rowcount)
 def execute(query, params=()):
+    """Run an ``INSERT``, ``UPDATE`` or ``DELETE`` statement and save it.
+
+    Args:
+        query (str): SQL statement with ``?`` placeholders.
+        params (tuple, optional): Values for the placeholders.
+
+    Returns:
+        sqlite3.Cursor: The cursor, useful to read ``lastrowid`` (ID of the
+        new row) or ``rowcount`` (number of rows changed).
+    """
     with get_connection() as conn:
         return conn.execute(query, params)
 
 
-# creates the tables and the default roles
 def init_db():
+    """Create the tables (if they don't exist) and the default roles.
+
+    It is safe to call it many times: existing tables and roles are kept.
+    """
     with get_connection() as conn:
         conn.executescript(SCHEMA)
         conn.executemany(
