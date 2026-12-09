@@ -12,7 +12,6 @@ from finance_reports import finance_reports as finance
 from games_tables import games_tables as games
 from core.utils import run_menu
 
-
 def main():
     """Log in and show the main menu of the system.
 
