@@ -7,6 +7,13 @@ database.
 Project for the course unit *Ambientes de Desenvolvimento Colaborativo* (ADC),
 Instituto Superior de Engenharia, Universidade do Algarve.
 
+The repository has two parts:
+
+| Folder                          | Content                                          |
+| ------------------------------- | ------------------------------------------------ |
+| `Programa - Gestão do Casino/`  | The Python application (TP2)                     |
+| `Site - Gestão do Casino/`      | Website that presents the application (TP3)      |
+
 ---
 
 ## Team
@@ -160,6 +167,26 @@ The admin always has every permission. The other roles can be changed in
 - A session can only start at an available table with a croupier.
 - Gaming revenue = total bets − amount paid to players.
 - The last active administrator cannot be removed or deactivated.
+
+---
+
+## Website (TP3)
+
+Website built with [Docusaurus](https://docusaurus.io/), in
+`Site - Gestão do Casino/website/`. Requires Node.js 20 or newer.
+
+```
+website/
+├── docusaurus.config.ts   # site settings
+├── docs/                  # documentation pages (Markdown)
+└── src/pages/index.tsx    # home page
+```
+
+```bash
+cd "Site - Gestão do Casino/website"
+npm install
+npm start
+```
 
 ---
 
