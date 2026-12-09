@@ -44,8 +44,34 @@ Instituto Superior de Engenharia, Universidade do Algarve.
 - Deposits, withdrawals, chip purchase and chip exchange
 - Transaction history and cancellation
 - Casino expenses
-- Revenue and expenses, financial report (saved to `reports/`),
+- Revenue and expenses, financial report (saved to
+  `Programa - Gestão do Casino/reports/`),
   game statistics and casino summary
+
+---
+
+## Project structure
+
+All the code is inside the folder `Programa - Gestão do Casino/`:
+
+```
+Programa - Gestão do Casino/
+├── main.py                      # entry point: login and main menu
+├── core/                        # code shared by every module
+│   ├── db.py                    # SQLite database: schema and queries
+│   └── utils.py                 # console helpers: input, tables, menus
+├── employees/
+│   └── employees.py             # employees, roles, permissions and login
+├── customers/
+│   └── customers.py             # customers (players), status and balance
+├── games_tables/
+│   └── games_tables.py          # games, tables, croupiers and sessions
+└── finance_reports/
+    └── finance_reports.py       # transactions, expenses and reports
+```
+
+Every module, function and package is documented with docstrings
+(Google style). Use `help()` in Python or `py -m pydoc <module>` to read them.
 
 ---
 
@@ -61,7 +87,7 @@ Instituto Superior de Engenharia, Universidade do Algarve.
 
 ```bash
 git clone <repository-url>
-cd <repository-folder>
+cd "<repository-folder>/Programa - Gestão do Casino"
 python main.py
 ```
 
@@ -78,17 +104,18 @@ Change this password after the first login (option *Change my password*).
 Each module can also be run on its own:
 
 ```bash
-python employees/commit03.py
-python customers/commit03.py
-python games_tables/commit03.py
-python finance_reports/commit03.py
+python employees/employees.py
+python customers/customers.py
+python games_tables/games_tables.py
+python finance_reports/finance_reports.py
 ```
 
 ---
 
 ## Database
 
-SQLite file `casino.db`, created automatically by `db.py`.
+SQLite file `casino.db`, created automatically by `core/db.py` in the
+`Programa - Gestão do Casino/` folder.
 To start with an empty database, just delete the file.
 
 | Table              | Module    | Content                                    |

@@ -1,14 +1,29 @@
+"""Employees and access control module of the Casino Management System.
+
+Manages the casino employees (registration, listing, details, editing and
+removal), the roles (admin, manager, employee, croupier and custom roles)
+and the access permissions of each role. It also handles the login, with
+passwords saved as PBKDF2-SHA256 hashes, and password changes.
+
+On the first run the default permissions and a default administrator
+(``admin`` / ``admin123``) are created. The data is stored in the
+``employees``, ``roles`` and ``role_permissions`` tables (see
+:mod:`core.db`).
+
+Run it on its own with ``python employees/employees.py``.
+"""
+
 import hashlib
 import hmac
 import os
 import sqlite3
 import sys
 
-# allow importing db.py and utils.py from the project root
+# allow importing the core package from the program folder
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db import DEFAULT_ROLES, execute, fetch_all, fetch_one, get_connection, init_db  # noqa: E402
-from utils import (  # noqa: E402
+from core.db import DEFAULT_ROLES, execute, fetch_all, fetch_one, get_connection, init_db  # noqa: E402
+from core.utils import (  # noqa: E402
     confirm, money, print_details, print_header, print_table, read_date, read_email,
     read_float, read_int, read_option, read_password, read_text, run_menu, today,
 )
@@ -56,22 +71,45 @@ ACTIVE_ADMINS_QUERY = """
 """
 
 
-# the password is saved as salt$hash (never in plain text)
 def hash_password(password):
+    """Create a secure hash of a password, to save in the database.
+
+    A random salt is generated for each password and the hash is made with
+    PBKDF2-SHA256. The password itself is never saved.
+
+    Args:
+        password (str): Password in plain text.
+
+    Returns:
+        str: The text ``salt$hash`` (both in hexadecimal).
+    """
     salt = os.urandom(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, HASH_ITERATIONS)
     return f"{salt.hex()}${digest.hex()}"
 
 
-# checks a password against the saved salt$hash
 def verify_password(password, stored_hash):
+    """Check if a password matches a hash made by :func:`hash_password`.
+
+    Args:
+        password (str): Password typed by the user.
+        stored_hash (str): The ``salt$hash`` saved in the database.
+
+    Returns:
+        bool: True if the password is correct.
+    """
     salt_hex, digest_hex = stored_hash.split("$")
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), HASH_ITERATIONS)
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
-# asks for the password twice
 def read_new_password():
+    """Ask for a new password twice until both are equal and long enough.
+
+    Returns:
+        str: The new password, with at least ``MIN_PASSWORD_LENGTH``
+        characters.
+    """
     while True:
         password = read_password(f"Password (min. {MIN_PASSWORD_LENGTH} characters): ")
         if len(password) < MIN_PASSWORD_LENGTH:
@@ -83,11 +121,24 @@ def read_new_password():
 
 
 def get_roles():
+    """Return all the roles.
+
+    Returns:
+        list[sqlite3.Row]: The roles, ordered by ID.
+    """
     return fetch_all("SELECT * FROM roles ORDER BY id")
 
 
-# shows the roles and returns the chosen one
 def choose_role(default=None):
+    """Show the roles and ask the user to choose one.
+
+    Args:
+        default (str, optional): Name of the role chosen when the user just
+            presses Enter.
+
+    Returns:
+        sqlite3.Row: The chosen role.
+    """
     roles = get_roles()
     names = [role["name"] for role in roles]
     chosen = read_option("Role", names, default=default)
@@ -95,11 +146,26 @@ def choose_role(default=None):
 
 
 def get_employee(employee_id):
+    """Find an employee by ID, together with the name of their role.
+
+    Args:
+        employee_id (int): ID of the employee.
+
+    Returns:
+        sqlite3.Row or None: The employee row (with a ``role`` column), or
+        None if it does not exist.
+    """
     return fetch_one(EMPLOYEE_QUERY + " WHERE e.id = ?", (employee_id,))
 
 
-# asks for an id and returns the employee (or None)
 def ask_employee():
+    """Ask for an employee ID and return that employee.
+
+    Prints a message when the employee does not exist.
+
+    Returns:
+        sqlite3.Row or None: The employee row, or None if it was not found.
+    """
     employee = get_employee(read_int("Employee ID", min_value=1))
     if employee is None:
         print("  Employee not found.")
@@ -107,6 +173,11 @@ def ask_employee():
 
 
 def show_employee(employee):
+    """Print the full details of one employee.
+
+    Args:
+        employee (sqlite3.Row): Employee row to show.
+    """
     print_details([
         ("ID", employee["id"]),
         ("Name", employee["name"]),
@@ -120,14 +191,28 @@ def show_employee(employee):
     ])
 
 
-# true if the employee is the only active admin
 def is_last_admin(employee):
+    """Check if an employee is the only active administrator.
+
+    Used to make sure the system never stays without an administrator.
+
+    Args:
+        employee (sqlite3.Row): Employee row (with a ``role`` column).
+
+    Returns:
+        bool: True if the employee is an active admin and there is no other.
+    """
     if employee["role"] != "admin" or not employee["active"]:
         return False
     return fetch_one(ACTIVE_ADMINS_QUERY)[0] <= 1
 
 
 def register_employee():
+    """Register a new employee.
+
+    Asks for the name, email, username, phone, role, salary, hire date and
+    password. The email and the username must be unique.
+    """
     print_header("REGISTER EMPLOYEE")
     name = read_text("Full name")
     email = read_email("Email")
@@ -152,6 +237,7 @@ def register_employee():
 
 
 def list_employees():
+    """List all the employees, ordered by name."""
     print_header("EMPLOYEES")
     rows = fetch_all(EMPLOYEE_QUERY + " ORDER BY e.name")
     print_table(
@@ -162,6 +248,7 @@ def list_employees():
 
 
 def view_employee():
+    """Ask for an employee ID and show the details of that employee."""
     print_header("EMPLOYEE DETAILS")
     employee = ask_employee()
     if employee:
@@ -169,6 +256,12 @@ def view_employee():
 
 
 def edit_employee():
+    """Edit the information of an employee.
+
+    Pressing Enter keeps the current value. The email cannot belong to
+    another employee and the last active administrator cannot be
+    deactivated.
+    """
     print_header("EDIT EMPLOYEE")
     employee = ask_employee()
     if employee is None:
@@ -197,6 +290,14 @@ def edit_employee():
 
 
 def remove_employee(user):
+    """Remove an employee after confirmation.
+
+    Users cannot remove their own account, and the last active
+    administrator cannot be removed.
+
+    Args:
+        user (sqlite3.Row): The logged employee.
+    """
     print_header("REMOVE EMPLOYEE")
     employee = ask_employee()
     if employee is None:
@@ -216,6 +317,7 @@ def remove_employee(user):
 
 
 def list_roles():
+    """List all the roles and how many employees have each one."""
     print_header("ROLES")
     rows = fetch_all(
         """SELECT r.id, r.name, r.description, COUNT(e.id) AS total
@@ -227,6 +329,7 @@ def list_roles():
 
 
 def add_role():
+    """Create a new role. Role names are unique and saved in lower case."""
     print_header("ADD ROLE")
     name = read_text("Role name").lower()
     if fetch_one("SELECT 1 FROM roles WHERE name = ?", (name,)):
@@ -238,6 +341,7 @@ def add_role():
 
 
 def edit_role():
+    """Change the description of a role."""
     print_header("EDIT ROLE")
     role = choose_role()
     description = read_text("Description", default=role["description"] or "", required=False)
@@ -246,6 +350,11 @@ def edit_role():
 
 
 def delete_role():
+    """Delete a role after confirmation.
+
+    The default roles (``PROTECTED_ROLES``) and roles that still have
+    employees cannot be deleted.
+    """
     print_header("DELETE ROLE")
     role = choose_role()
     if role["name"] in PROTECTED_ROLES:
@@ -261,6 +370,10 @@ def delete_role():
 
 
 def change_employee_role():
+    """Change the role of an employee.
+
+    The last active administrator must keep the admin role.
+    """
     print_header("CHANGE EMPLOYEE ROLE")
     employee = ask_employee()
     if employee is None:
@@ -274,8 +387,13 @@ def change_employee_role():
     print(f"\n  {employee['name']} is now '{role['name']}'.")
 
 
-# first run: default permissions and default admin account
 def ensure_defaults():
+    """Prepare the database for the first run.
+
+    Creates the tables, adds the default permissions of each role (only if
+    there are no permissions yet) and creates the default administrator
+    account if there is no active administrator.
+    """
     init_db()
     with get_connection() as conn:
         # add the default permissions if there are none
@@ -305,8 +423,16 @@ def ensure_defaults():
                       "username is already in use.")
 
 
-# returns the logged employee, or None after 3 failed attempts
 def login():
+    """Ask for the username and password of an employee.
+
+    The user has ``MAX_LOGIN_ATTEMPTS`` attempts. Inactive accounts cannot
+    log in.
+
+    Returns:
+        sqlite3.Row or None: The logged employee (with a ``role`` column),
+        or None if the login failed.
+    """
     ensure_defaults()
     print_header("CASINO MANAGEMENT SYSTEM - LOGIN")
     for attempt in range(1, MAX_LOGIN_ATTEMPTS + 1):
@@ -329,6 +455,13 @@ def login():
 
 
 def change_password(user):
+    """Change the password of the logged employee.
+
+    The current password is asked first.
+
+    Args:
+        user (sqlite3.Row): The logged employee.
+    """
     print_header("CHANGE MY PASSWORD")
     current = fetch_one("SELECT password_hash FROM employees WHERE id = ?", (user["id"],))
     if not verify_password(read_password("Current password: "), current["password_hash"]):
@@ -339,8 +472,8 @@ def change_password(user):
     print("\n  Password changed successfully.")
 
 
-# new password for another employee (e.g. if they forgot it)
 def reset_password():
+    """Set a new password for another employee (e.g. if they forgot it)."""
     print_header("RESET EMPLOYEE PASSWORD")
     employee = ask_employee()
     if employee is None:
@@ -351,8 +484,18 @@ def reset_password():
     print("\n  Password reset successfully.")
 
 
-# the admin always has every permission
 def has_permission(user, permission):
+    """Check if the role of an employee has a permission.
+
+    The admin role always has every permission.
+
+    Args:
+        user (sqlite3.Row): The employee (with ``role`` and ``role_id``).
+        permission (str): One of the keys of ``PERMISSIONS``.
+
+    Returns:
+        bool: True if the employee has the permission.
+    """
     if user["role"] == "admin":
         return True
     return fetch_one(
@@ -362,6 +505,7 @@ def has_permission(user, permission):
 
 
 def list_permissions():
+    """Show a table with the permissions of every role and their meaning."""
     print_header("ACCESS PERMISSIONS")
     roles = get_roles()
     # pairs (role_id, permission) saved in the database
@@ -381,6 +525,14 @@ def list_permissions():
 
 
 def choose_role_and_permission():
+    """Ask for a role and a permission (used to grant or revoke it).
+
+    The admin role cannot be chosen because its permissions can't change.
+
+    Returns:
+        tuple: ``(role, permission)``, or ``(None, None)`` if the admin role
+        was chosen.
+    """
     role = choose_role()
     if role["name"] == "admin":
         print("  The admin role always has every permission and cannot be changed.")
@@ -390,6 +542,7 @@ def choose_role_and_permission():
 
 
 def grant_permission():
+    """Give a permission to a role."""
     print_header("GRANT PERMISSION")
     role, permission = choose_role_and_permission()
     if role is None:
@@ -400,6 +553,7 @@ def grant_permission():
 
 
 def revoke_permission():
+    """Take a permission away from a role."""
     print_header("REVOKE PERMISSION")
     role, permission = choose_role_and_permission()
     if role is None:
@@ -413,6 +567,7 @@ def revoke_permission():
 
 
 def roles_menu():
+    """Show the menu of roles and permissions."""
     run_menu("ROLES AND PERMISSIONS", [
         ("List roles", list_roles),
         ("Add role", add_role),
@@ -425,8 +580,14 @@ def roles_menu():
     ])
 
 
-# only shows the options allowed for the user
 def menu(user):
+    """Show the employees menu.
+
+    Only the options allowed by the permissions of the user are shown.
+
+    Args:
+        user (sqlite3.Row): The logged employee.
+    """
     options = []
     if has_permission(user, "employees.manage"):
         options.append(("Register employee", register_employee))
@@ -444,8 +605,8 @@ def menu(user):
     run_menu(f"EMPLOYEE MANAGEMENT - {user['name']} ({user['role']})", options)
 
 
-# login first, then the menu
 def main():
+    """Log in and show the employees menu (used when the module runs alone)."""
     user = login()
     if user:
         menu(user)

@@ -1,11 +1,23 @@
+"""Games and tables module of the Casino Management System.
+
+Manages the games (with their bet limits), the gaming tables (status and
+croupier) and the game sessions played at each table: start a session,
+add players, record bets and close the session.
+
+The data is stored in the ``games``, ``game_tables``, ``game_sessions``
+and ``session_players`` tables (see :mod:`core.db`).
+
+Run it on its own with ``python games_tables/games_tables.py``.
+"""
+
 import os
 import sys
 
-# allow importing db.py and utils.py from the project root
+# allow importing the core package from the program folder
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db import execute, fetch_all, fetch_one, get_connection, init_db  # noqa: E402
-from utils import (  # noqa: E402
+from core.db import execute, fetch_all, fetch_one, get_connection, init_db  # noqa: E402
+from core.utils import (  # noqa: E402
     confirm, money, now, print_details, print_header, print_table,
     read_float, read_int, read_option, read_text, run_menu,
 )
@@ -35,11 +47,25 @@ SESSION_QUERY = """
 
 
 def get_game(game_id):
+    """Find a game by ID.
+
+    Args:
+        game_id (int): ID of the game.
+
+    Returns:
+        sqlite3.Row or None: The game row, or None if it does not exist.
+    """
     return fetch_one("SELECT * FROM games WHERE id = ?", (game_id,))
 
 
-# asks for an id and returns the game (or None)
 def ask_game():
+    """Ask for a game ID and return that game.
+
+    Prints a message when the game does not exist.
+
+    Returns:
+        sqlite3.Row or None: The game row, or None if it was not found.
+    """
     game = get_game(read_int("Game ID", min_value=1))
     if game is None:
         print("  Game not found.")
@@ -47,6 +73,11 @@ def ask_game():
 
 
 def show_game(game):
+    """Print the full details of one game.
+
+    Args:
+        game (sqlite3.Row): Game row to show.
+    """
     print_details([
         ("ID", game["id"]),
         ("Name", game["name"]),
@@ -59,6 +90,11 @@ def show_game(game):
 
 
 def print_games(rows):
+    """Print a list of games as a table.
+
+    Args:
+        rows (list[sqlite3.Row]): Game rows to show.
+    """
     print_table(
         ["ID", "Name", "Category", "Min bet", "Max bet", "Available"],
         [(g["id"], g["name"], g["category"], money(g["min_bet"]), money(g["max_bet"]),
@@ -66,8 +102,19 @@ def print_games(rows):
     )
 
 
-# the maximum bet can't be lower than the minimum
 def read_bet_limits(min_default=None, max_default=None):
+    """Ask for the minimum and maximum bets of a game.
+
+    The maximum bet can't be lower than the minimum. When editing, an old
+    maximum lower than the new minimum is not offered as default.
+
+    Args:
+        min_default (float, optional): Current minimum bet.
+        max_default (float, optional): Current maximum bet.
+
+    Returns:
+        tuple[float, float]: The minimum and maximum bets.
+    """
     min_bet = read_float("Minimum bet (EUR)", min_value=0.01, default=min_default)
     # ignore the old maximum if it is now too low
     if max_default is not None and max_default < min_bet:
@@ -77,6 +124,11 @@ def read_bet_limits(min_default=None, max_default=None):
 
 
 def register_game():
+    """Register a new game.
+
+    Asks for the name, category, bet limits and description. Game names are
+    unique (upper/lower case is ignored).
+    """
     print_header("REGISTER GAME")
     name = read_text("Game name")
     # game names are unique (ignoring upper/lower case)
@@ -95,16 +147,19 @@ def register_game():
 
 
 def list_games():
+    """List all the games, ordered by name."""
     print_header("ALL GAMES")
     print_games(fetch_all("SELECT * FROM games ORDER BY name"))
 
 
 def list_available_games():
+    """List only the games that are available."""
     print_header("AVAILABLE GAMES")
     print_games(fetch_all("SELECT * FROM games WHERE available = 1 ORDER BY name"))
 
 
 def view_game():
+    """Ask for a game ID and show the details of that game."""
     print_header("GAME DETAILS")
     game = ask_game()
     if game:
@@ -112,6 +167,11 @@ def view_game():
 
 
 def edit_game():
+    """Edit the information of a game.
+
+    Pressing Enter keeps the current value. The name cannot belong to
+    another game.
+    """
     print_header("EDIT GAME")
     game = ask_game()
     if game is None:
@@ -135,6 +195,11 @@ def edit_game():
 
 
 def remove_game():
+    """Remove a game after confirmation.
+
+    Games used by tables cannot be removed; they can be marked as not
+    available instead.
+    """
     print_header("REMOVE GAME")
     game = ask_game()
     if game is None:
@@ -153,8 +218,15 @@ def remove_game():
         print("  Operation cancelled.")
 
 
-# tables are chosen by their number
 def ask_table():
+    """Ask for a table number and return that table.
+
+    Tables are chosen by their number (not by their ID).
+
+    Returns:
+        sqlite3.Row or None: The table row (with game and croupier names),
+        or None if it was not found.
+    """
     table = fetch_one(TABLE_QUERY + " WHERE t.number = ?", (read_int("Table number", min_value=1),))
     if table is None:
         print("  Table not found.")
@@ -162,6 +234,11 @@ def ask_table():
 
 
 def print_tables(rows):
+    """Print a list of tables as a table.
+
+    Args:
+        rows (list[sqlite3.Row]): Table rows from ``TABLE_QUERY``.
+    """
     print_table(
         ["Number", "Game", "Capacity", "Status", "Croupier"],
         [(t["number"], t["game"], t["capacity"], t["status"], t["croupier"]) for t in rows],
@@ -169,6 +246,11 @@ def print_tables(rows):
 
 
 def register_table():
+    """Register a new gaming table.
+
+    Tables can only be created for available games. The table number must
+    be unique and the capacity goes from 1 to ``MAX_TABLE_CAPACITY``.
+    """
     print_header("REGISTER GAME TABLE")
     # tables can only be created for available games
     games = fetch_all("SELECT * FROM games WHERE available = 1 ORDER BY name")
@@ -194,6 +276,7 @@ def register_table():
 
 
 def list_tables():
+    """List all the tables, or only the ones with a chosen status."""
     print_header("GAME TABLES")
     status = read_option("Show", ["all"] + TABLE_STATUSES, default="all")
     if status == "all":
@@ -205,6 +288,11 @@ def list_tables():
 
 
 def change_table_status():
+    """Change the status of a table (available, occupied or closed).
+
+    Tables with an open session can't change status: the session must be
+    closed first.
+    """
     print_header("CHANGE TABLE STATUS")
     table = ask_table()
     if table is None:
@@ -219,6 +307,7 @@ def change_table_status():
 
 
 def assign_croupier():
+    """Assign an active croupier to a table, or leave it without croupier."""
     print_header("ASSIGN CROUPIER TO TABLE")
     table = ask_table()
     if table is None:
@@ -250,6 +339,11 @@ def assign_croupier():
 
 
 def remove_table():
+    """Remove a table after confirmation.
+
+    Tables with game sessions in their history cannot be removed; they can
+    be closed instead.
+    """
     print_header("REMOVE GAME TABLE")
     table = ask_table()
     if table is None:
@@ -268,11 +362,24 @@ def remove_table():
 
 
 def has_open_session(table_id):
+    """Check if a table has an open game session.
+
+    Args:
+        table_id (int): ID of the table.
+
+    Returns:
+        bool: True if there is an open session at the table.
+    """
     return fetch_one("SELECT 1 FROM game_sessions WHERE table_id = ? AND status = 'open'",
                      (table_id,)) is not None
 
 
 def print_sessions(rows):
+    """Print a list of game sessions as a table.
+
+    Args:
+        rows (list[sqlite3.Row]): Session rows from ``SESSION_QUERY``.
+    """
     print_table(
         ["ID", "Table", "Game", "Croupier", "Start", "End", "Players", "Status"],
         [(s["id"], s["table_number"], s["game"], s["croupier"], s["start_time"],
@@ -281,6 +388,14 @@ def print_sessions(rows):
 
 
 def get_players(session_id):
+    """Return the players of a session, with their names.
+
+    Args:
+        session_id (int): ID of the session.
+
+    Returns:
+        list[sqlite3.Row]: The players, ordered by name.
+    """
     return fetch_all(
         """SELECT sp.*, c.name FROM session_players sp
            JOIN customers c ON c.id = sp.customer_id
@@ -290,6 +405,11 @@ def get_players(session_id):
 
 
 def print_players(players):
+    """Print the players of a session with their bets, winnings and result.
+
+    Args:
+        players (list[sqlite3.Row]): Player rows from :func:`get_players`.
+    """
     print_table(
         ["Customer ID", "Name", "Total bet", "Total won", "Result"],
         [(p["customer_id"], p["name"], money(p["total_bet"]), money(p["total_won"]),
@@ -297,8 +417,13 @@ def print_players(players):
     )
 
 
-# shows the open sessions and returns the chosen one (or None)
 def ask_open_session():
+    """Show the open sessions and ask the user to choose one.
+
+    Returns:
+        sqlite3.Row or None: The chosen session, or None if there are no
+        open sessions or the ID is not one of them.
+    """
     sessions = fetch_all(SESSION_QUERY + " WHERE s.status = 'open' ORDER BY s.id")
     if not sessions:
         print("  There are no open sessions.")
@@ -313,6 +438,11 @@ def ask_open_session():
 
 
 def start_session():
+    """Start a game session at a table.
+
+    The table must be available, its game must be available and it must
+    have a croupier. The table becomes occupied.
+    """
     print_header("START GAME SESSION")
     table = ask_table()
     if table is None:
@@ -339,6 +469,11 @@ def start_session():
 
 
 def add_player():
+    """Add a customer to an open session.
+
+    Only active customers can play, the capacity of the table is respected
+    and a customer can only join the same session once.
+    """
     print_header("ADD PLAYER TO SESSION")
     session = ask_open_session()
     if session is None:
@@ -367,6 +502,11 @@ def add_player():
 
 
 def record_bet():
+    """Record a bet of a player in an open session.
+
+    The bet must respect the limits of the game. The amount bet and the
+    amount won are added to the totals of the player.
+    """
     print_header("RECORD BET")
     session = ask_open_session()
     if session is None:
@@ -398,6 +538,7 @@ def record_bet():
 
 
 def close_session():
+    """Close an open session, free the table and show the session totals."""
     print_header("CLOSE GAME SESSION")
     session = ask_open_session()
     if session is None:
@@ -426,6 +567,7 @@ def close_session():
 
 
 def list_sessions():
+    """List all the sessions, or only the open or closed ones, newest first."""
     print_header("GAME SESSIONS")
     status = read_option("Show", ["all", "open", "closed"], default="all")
     if status == "all":
@@ -437,6 +579,7 @@ def list_sessions():
 
 
 def view_session():
+    """Ask for a session ID and show its details and players."""
     print_header("SESSION DETAILS")
     session = fetch_one(SESSION_QUERY + " WHERE s.id = ?", (read_int("Session ID", min_value=1),))
     if session is None:
@@ -456,6 +599,7 @@ def view_session():
 
 
 def games_menu():
+    """Show the games menu."""
     run_menu("GAMES", [
         ("Register game", register_game),
         ("List all games", list_games),
@@ -467,6 +611,7 @@ def games_menu():
 
 
 def tables_menu():
+    """Show the game tables menu."""
     run_menu("GAME TABLES", [
         ("Register table", register_table),
         ("List tables (available / occupied / closed)", list_tables),
@@ -477,6 +622,7 @@ def tables_menu():
 
 
 def sessions_menu():
+    """Show the game sessions menu."""
     run_menu("GAME SESSIONS", [
         ("Start session", start_session),
         ("Add player to session", add_player),
@@ -488,6 +634,7 @@ def sessions_menu():
 
 
 def menu():
+    """Show the games and tables menu (creates the database if needed)."""
     init_db()
     run_menu("GAMES AND TABLES MANAGEMENT", [
         ("Games", games_menu),

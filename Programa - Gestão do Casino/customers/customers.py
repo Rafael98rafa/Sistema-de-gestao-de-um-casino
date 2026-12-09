@@ -3,8 +3,8 @@
 Manages the casino customers (players): registration, listing, details,
 search, editing, deactivation/removal, status management, financial
 information and activity history. The data is stored in the
-``customers`` table of the SQLite database (see :mod:`db`) and the
-console helpers (input, tables, menus) come from :mod:`utils`.
+``customers`` table of the SQLite database (see :mod:`core.db`) and the
+console helpers (input, tables, menus) come from :mod:`core.utils`.
 
 Run it on its own with ``python customers/customers.py``.
 """
@@ -13,11 +13,11 @@ import os
 import sys
 from datetime import date, datetime
 
-# allow importing db.py and utils.py from the project root
+# allow importing the core package from the program folder
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db import execute, fetch_all, fetch_one, init_db  # noqa: E402
-from utils import (  # noqa: E402
+from core.db import execute, fetch_all, fetch_one, init_db  # noqa: E402
+from core.utils import (  # noqa: E402
     DATE_FORMAT, confirm, money, now, print_details, print_header, print_table,
     read_date, read_email, read_int, read_option, read_text, run_menu,
 )
